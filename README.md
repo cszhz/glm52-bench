@@ -2,6 +2,8 @@
 
 `GLM-5.2-FP8` against a fixed workload matrix on [`tpu7x-sglang-jax/`](tpu7x-sglang-jax/).
 
+GKE serving + official InferenceX AgentX scripts for vllm-torchtpu: [`tpu7x-vllm-torchtpu-gke/`](tpu7x-vllm-torchtpu-gke/).
+
 | | |
 |---|---|
 | hardware | 8 × TPU7x chips = 16 JAX devices (2 nodes × 4 chips) |

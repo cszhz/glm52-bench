@@ -1,0 +1,121 @@
+# GLM-5.2-FP8 AgentX on a v7x-16 slice (2x2x2, 2 hosts / 8 chips / 16 devices): TP16 x DCP8 + EP16 + MTP 3,
+# one vLLM instance across both hosts (--nnodes 2, TPU_MULTIHOST_BACKEND=mp). Server flags and env switches are in
+# glm52-ax2.env (reconstructed from PR #2681 / #1510, see its header). Generated from glm52-dp16.yaml.
+#
+# On zzl-tpu-gke the two 2x2x2 nodes are held by the DWS placeholder Job zzl-tpuv7-8-job (priority 0). This Job
+# runs at PriorityClass zzl-tpu-workload (priorityclass.yaml) and preempts them; the placeholder Job recreates its
+# pods, which stay Pending until this Job is deleted and then take the nodes back. Use deploy_glm_k8s.sh, which
+# first raises the placeholder Jobs' backoffLimit (each preempted pod counts as a failure).
+#
+#   bash deploy_glm_k8s.sh            # apply + wait + smoke
+#   kubectl logs -f glm52-ax2-0-xxxxx   # or the per-host log under /zzlfs/mtk/logs/glm-k8s-h<index>-*.log
+#   bash undeploy_glm_k8s.sh          # delete; the placeholders come back
+#
+# Differences from the exec-into-placeholder deployment (deploy_glm.sh), which prep_pod.sh has to patch at runtime:
+#   - /dev/shm and NFS are declared as volumes (no privileged ephemeral container, no nsenter);
+#   - ubuntu:24.04 ships /usr/bin/python3.12, which the shared venv's interpreter symlink points at;
+#   - TPU_WORKER_ID comes from the completion index (pod_glm.sh sets it from INDEX).
+---
+# Headless service: gives each pod the DNS name glm52-ax2-<index>.glm52-ax2 (index 0 is the DP address).
+apiVersion: v1
+kind: Service
+metadata:
+  name: glm52-ax2
+  namespace: default
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true      # host 1 must resolve host 0 before the server is healthy
+  selector:
+    job-name: glm52-ax2
+---
+# OpenAI-compatible API on host 0.
+apiVersion: v1
+kind: Service
+metadata:
+  name: glm52-ax2-api
+  namespace: default
+spec:
+  selector:
+    job-name: glm52-ax2
+    batch.kubernetes.io/job-completion-index: "0"
+  ports:
+    - name: http
+      port: 8000
+      targetPort: 8000
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: glm52-ax2
+  namespace: default
+spec:
+  completionMode: Indexed
+  completions: 2
+  parallelism: 2
+  backoffLimit: 0                      # a multi-host server is all-or-nothing; do not restart one half
+  template:
+    metadata:
+      labels:
+        app: glm52-ax2
+      # DWS (queued provisioning): to consume a ProvisioningRequest like the placeholder Job does,
+      # uncomment and name the request.
+      # annotations:
+      #   cluster-autoscaler.kubernetes.io/consume-provisioning-request: zzl-tpuv7-8-pr
+      #   cluster-autoscaler.kubernetes.io/provisioning-class-name: queued-provisioning.gke.io
+    spec:
+      priorityClassName: zzl-tpu-workload
+      subdomain: glm52-ax2
+      restartPolicy: Never
+      terminationGracePeriodSeconds: 60
+      nodeSelector:
+        cloud.google.com/gke-nodepool: zzl-np-tpuv7-8
+        cloud.google.com/gke-tpu-accelerator: tpu7x
+        cloud.google.com/gke-tpu-topology: 2x2x2
+      tolerations:
+        - {key: google.com/tpu, operator: Exists, effect: NoSchedule}
+        - {key: cloud.google.com/gke-queued, operator: Equal, value: "true", effect: NoSchedule}
+      containers:
+        - name: vllm
+          image: ubuntu:24.04
+          command: ["bash", "-c"]
+          args:
+            - |
+              set -euo pipefail
+              export DEBIAN_FRONTEND=noninteractive
+              apt-get update -qq
+              apt-get install -y -qq python3.12 curl ca-certificates iproute2 procps git lsof \
+                libibverbs1 librdmacm1 libnuma1 >/dev/null
+              git config --global --add safe.directory '*'
+              INDEX=${JOB_COMPLETION_INDEX}
+              HEAD_NAME=glm52-ax2-0.glm52-ax2
+              for i in $(seq 120); do
+                HEAD_IP=$(getent ahostsv4 "$HEAD_NAME" | awk 'NR==1{print $1}') && [ -n "$HEAD_IP" ] && break
+                sleep 5
+              done
+              [ -n "${HEAD_IP:-}" ] || { echo "cannot resolve $HEAD_NAME"; exit 1; }
+              mkdir -p /zzlfs/mtk/logs
+              export INDEX HEAD_IP
+              bash /zzlfs/mtk/gke-script/pod_glm.sh /zzlfs/mtk/gke-script/env/glm52-ax2.env \
+                2>&1 | tee /zzlfs/mtk/logs/glm-k8s-h${INDEX}-$(date +%m%d-%H%M).log
+          env:
+            - name: POD_IP
+              valueFrom: {fieldRef: {fieldPath: status.podIP}}
+          ports:
+            - {name: http, containerPort: 8000}
+            - {name: dp-rpc, containerPort: 29500}
+            - {name: master, containerPort: 29501}
+          readinessProbe:                # only host 0 serves HTTP; host 1 stays unready by design
+            httpGet: {path: /health, port: 8000}
+            periodSeconds: 10
+            failureThreshold: 3
+          resources:
+            limits: {google.com/tpu: "4"}
+            requests: {google.com/tpu: "4"}
+          volumeMounts:
+            - {name: zzlfs, mountPath: /zzlfs}
+            - {name: dshm, mountPath: /dev/shm}
+      volumes:
+        - name: zzlfs
+          nfs: {server: NFS_SERVER_IP, path: /zzlfs}   # replace with your Filestore/NFS server IP
+        - name: dshm
+          emptyDir: {medium: Memory, sizeLimit: 600Gi}
