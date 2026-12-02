@@ -17,6 +17,7 @@ Serving and AgentX benchmark scripts for `GLM-5.2-FP8` on one GKE TPU7x 2x2x2 sl
 | `common.sh` | shared variables and kubectl helpers (`host_pod`, `pod_ip`, `kx`); sourced on the dev box |
 | `pod_glm.sh` | starts `vllm serve` on one host: `INDEX=0\|1 HEAD_IP=<h0 IP> bash pod_glm.sh <env>` |
 | `pod_stop.sh` | stops every vLLM process on a host and waits for `/dev/vfio` to free |
+| `prep_pod.sh` + `prep_common.sh` | prepares the placeholder pods for exec mode (privileged ephemeral container, `/dev/shm` resize, NFS mount at `/zzlfs`, python3.12 and RDMA libs); `deploy_glm.sh` runs it via `PREP` |
 | `deploy_glm.sh` + `stop/status/wait/smoke_glm.sh` | **exec mode**: start the server inside two already-running TPU pods via `kubectl exec` |
 | `k8s/deploy_glm_k8s.sh`, `k8s/undeploy_glm_k8s.sh`, `k8s/*.yaml` | **Job mode**: a high-priority Job (`priorityclass.yaml`) preempts the DWS placeholder pods on the slice; deleting it hands the nodes back |
 | `k8s/run_agentx_k8s.sh` | AgentX benchmark with the official InferenceX client, run inside a bench pod: `bash k8s/run_agentx_k8s.sh <tag> 1,16` (`SVC=` picks the service) |
@@ -28,7 +29,7 @@ Serving and AgentX benchmark scripts for `GLM-5.2-FP8` on one GKE TPU7x 2x2x2 sl
 Site-specific values are placeholders or defaults you should override:
 
 - `GOOGLE_CLOUD_PROJECT`, `MODEL_URI` (`gs://<bucket>/models/GLM-5.2-FP8`) — required, no default (`env/glm52-dp16.env`).
-- `NFS_SERVER_IP` in `k8s/*.yaml` — the NFS / Filestore server that provides `/zzlfs` to the pods.
+- `NFS_SERVER_IP` in `k8s/*.yaml` and `NFS_SRC` (`<ip>:/zzlfs`, required by `prep_pod.sh`) — the NFS / Filestore server that provides `/zzlfs` to the pods.
 - `/zzlfs/...` paths (`CODE_DIR`, `VENV`, `TOKENIZER_DIR`, `MTK`, `GKE_DIR`) — the scripts must sit on storage the pods also mount.
 - Cluster objects (`zzl-tpuv7-8-job` placeholder Job, node pool, PriorityClass `zzl-tpu-workload`) — `P_JOB`, `NS`, `MAIN_C` in `common.sh`, and the yaml selectors.
 
