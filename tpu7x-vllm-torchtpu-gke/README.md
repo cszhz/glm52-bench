@@ -121,3 +121,31 @@ bash stop_glm.sh                                  # exec mode: stops vLLM, pods 
 python3 probes/ttft_probe.py --url http://glm52-ax2-api:8000 --lengths 16000 64000 128000 256000   # cached-prefix TTFT vs context
 python3 probes/hit_probe.py http://glm52-ax2-api:8000                                              # prefix-cache hit per request
 ```
+
+## Results: AgentX on GLM-5.2-FP8 (2026-12-02)
+
+One TPU7x 2x2x2 slice (8 chips), official InferenceX AgentX client (`agentx_client.sh`), `glm5.2` corpus. Files per run in
+[`results/20261202-agentx/`](results/20261202-agentx/): `summary.md` (client table), the InferenceX row json, and
+`benchmark_command.txt` (exact aiperf command; server address redacted).
+
+Code: vllm-torchtpu `cszhz/glm52` at `cc92f5f379` (place4k: `f36a0a65c5`, the same tree plus the expert-placement
+commits, with `TPU_EXPERT_PLACEMENT=glm52_ep16_c32_4k`). Every server also had `--enable-prompt-tokens-details` and a
+torch profiler config except the formal ax2-dcp16 rows.
+
+**Formal** (`--duration 3600 --fast 0`, 10 warmup requests per lane; comparable with the published InferenceX rows):
+
+| run | env | conc | out tok/$ | out tok/s total | requests ok | TTFT p50 / p90 (s) | TPOT p50 (ms) |
+|---|---|---|---|---|---|---|---|
+| `formal-c32-ax2-dcp16` | `glm52-ax2-dcp16` | 32 | 245,957 | 655.9 | 2,550 | 0.596 / 2.793 | 27.8 |
+| **`formal-c32-offload644`** | **`glm52-ax2-dcp16-offload`** (644 GB CPU KV) | 32 | **272,538** | **726.8** (+10.8%) | 2,764 | 0.557 / 2.444 | 27.6 |
+| `formal-c48-ax2-dcp16` | `glm52-ax2-dcp16` | 48 | 170,916 | 455.8 | 2,090 | 1.127 / 23.72 | 67.7 |
+
+GSM8K (100 questions, concurrency 8) on `formal-c32-ax2-dcp16`: 0.97 strict-match / 0.97 flexible-extract.
+
+**Fast A/B** (`--duration 1200 --fast 1`, 1 warmup request per lane; colder caches, compare only with each other):
+
+| run | change vs `glm52-ax2-dcp16` | out tok/s total | requests ok | TTFT p50 / p90 (s) | TPOT p50 (ms) |
+|---|---|---|---|---|---|
+| `fast-c32-ax2-dcp16` | none | 493.5 | 850 | 0.658 / 3.619 | 31.7 |
+| `fast-c32-place4k` | static expert placement solved for 4K prefill chunks | 455.6 (−7.7%) | 814 | 0.611 / 4.460 | 32.4 |
+| `fast-c32-offload644` | 644 GB CPU KV offload | 553.3 (+12.1%) | 951 | 0.660 / 2.743 | 32.9 |
