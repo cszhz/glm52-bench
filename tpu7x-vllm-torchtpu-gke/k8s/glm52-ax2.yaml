@@ -2,7 +2,7 @@
 # one vLLM instance across both hosts (--nnodes 2, TPU_MULTIHOST_BACKEND=mp). Server flags and env switches are in
 # glm52-ax2.env (reconstructed from PR #2681 / #1510, see its header). Generated from glm52-dp16.yaml.
 #
-# On zzl-tpu-gke the two 2x2x2 nodes are held by the DWS placeholder Job zzl-tpuv7-8-job (priority 0). This Job
+# On zzl-tpu-gke the two 2x2x2 nodes are held by the DWS placeholder Job zzl-tpuv7-8b-job (priority 0). This Job
 # runs at PriorityClass zzl-tpu-workload (priorityclass.yaml) and preempts them; the placeholder Job recreates its
 # pods, which stay Pending until this Job is deleted and then take the nodes back. Use deploy_glm_k8s.sh, which
 # first raises the placeholder Jobs' backoffLimit (each preempted pod counts as a failure).
@@ -60,7 +60,7 @@ spec:
       # DWS (queued provisioning): to consume a ProvisioningRequest like the placeholder Job does,
       # uncomment and name the request.
       # annotations:
-      #   cluster-autoscaler.kubernetes.io/consume-provisioning-request: zzl-tpuv7-8-pr
+      #   cluster-autoscaler.kubernetes.io/consume-provisioning-request: zzl-tpuv7-8b-pr
       #   cluster-autoscaler.kubernetes.io/provisioning-class-name: queued-provisioning.gke.io
     spec:
       priorityClassName: zzl-tpu-workload
@@ -68,7 +68,7 @@ spec:
       restartPolicy: Never
       terminationGracePeriodSeconds: 60
       nodeSelector:
-        cloud.google.com/gke-nodepool: zzl-np-tpuv7-8
+        cloud.google.com/gke-nodepool: zzl-np-tpuv7-8b   # 12-03: was zzl-np-tpuv7-8
         cloud.google.com/gke-tpu-accelerator: tpu7x
         cloud.google.com/gke-tpu-topology: 2x2x2
       tolerations:

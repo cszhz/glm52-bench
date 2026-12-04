@@ -6,7 +6,7 @@ HERE=$(cd "$(dirname "$0")" && pwd); source "$HERE/../common.sh"
 kubectl delete -f "${1:-$HERE/glm52-dp16.yaml}" --wait=true
 echo "== waiting for the placeholders to take the nodes back"
 for i in $(seq 60); do
-  out=$(kubectl -n "$NS" get pods -l job-name=zzl-tpuv7-8-job -o custom-columns=N:.metadata.name,S:.status.phase,NODE:.spec.nodeName --no-headers)
+  out=$(kubectl -n "$NS" get pods -l job-name=$P_JOB -o custom-columns=N:.metadata.name,S:.status.phase,NODE:.spec.nodeName --no-headers)
   [[ $(grep -c Running <<<"$out") == 2 ]] && break; sleep 5
 done
 echo "$out"

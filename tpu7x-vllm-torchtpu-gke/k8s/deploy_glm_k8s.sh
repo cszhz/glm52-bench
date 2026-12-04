@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # GLM-5.2 两机部署（抢占方式）：用 PriorityClass zzl-tpu-workload 的 Job 抢占 2x2x2 节点上的 DWS 占位 pod。
 #   bash deploy_glm_k8s.sh [yaml，默认 glm52-dp16.yaml]
-# 1. 把占位 Job 的 backoffLimit 调到 1000：被抢占的 pod 计入失败次数，zzl-tpuv7-8-job 原来是 6 且已失败 6 次，
+# 1. 把占位 Job 的 backoffLimit 调到 1000：被抢占的 pod 计入失败次数，占位 Job 原来是 6，旧的 zzl-tpuv7-8-job 曾经已失败 6 次，
 #    再失败一次整个 Job 就 Failed、另一个占位 pod 也被终止，之后没有 pod 占着节点，DWS 容量可能被回收。
 # 2. apply PriorityClass + GLM yaml；调度器抢占占位 pod，GLM pod 落到同一批节点；占位 Job 重建的 pod Pending。
 # 3. 等 GLM 两个 pod Running、host 0 Ready（16 个 DP rank 全部就绪），冒烟。
@@ -12,7 +12,7 @@ YAML=${1:-$HERE/glm52-dp16.yaml}
 JOB=$(python3 -c "import sys,re; d=open(sys.argv[1]).read(); m=re.search(r'kind: Job\nmetadata:\n  name: (\S+)', d); print(m.group(1))" "$YAML")
 mkdir -p "$LOG_DIR"
 
-for j in zzl-tpuv7-8-job zzl-tpuv7-4q-job; do
+for j in ${PLACEHOLDER_JOBS:-$P_JOB}; do
   b=$(kubectl -n "$NS" get job "$j" -o jsonpath='{.spec.backoffLimit}')
   if [[ "${b:-0}" -lt 1000 ]]; then
     kubectl -n "$NS" patch job "$j" --type=merge -p '{"spec":{"backoffLimit":1000}}' >/dev/null && echo "$j backoffLimit $b -> 1000"
@@ -43,7 +43,7 @@ for i in $(seq 120); do
   sleep 5
 done
 echo "$out"
-kubectl -n "$NS" get pods -l job-name=zzl-tpuv7-8-job -o custom-columns=PLACEHOLDER:.metadata.name,S:.status.phase,NODE:.spec.nodeName --no-headers
+kubectl -n "$NS" get pods -l job-name=$P_JOB -o custom-columns=PLACEHOLDER:.metadata.name,S:.status.phase,NODE:.spec.nodeName --no-headers
 
 echo "== waiting for host 0 to be Ready (model load + compile; up to 3h)"
 H0=$(live_pods 0 | awk '{print $1}' | head -1)

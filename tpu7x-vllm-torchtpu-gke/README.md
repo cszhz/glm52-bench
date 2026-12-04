@@ -10,19 +10,26 @@ Serving and AgentX benchmark scripts for `GLM-5.2-FP8` on one GKE TPU7x 2x2x2 sl
 | layouts | `env/glm52-dp16.env` TP1 × DP16 + EP (nightly) · `env/glm52-ax2.env` TP16 × DCP8 + EP16 + MTP3 (AgentX c1–c16) · `env/glm52-ax2-dcp16.env` TP16 × DCP16 + flat EP16 (AgentX c32/c48, latest) |
 | benchmark | official InferenceX AgentX client (`agentx_client.sh`), 3600 s, `--fast 0`, `glm5.2` trace corpus, GSM8K probe |
 
+> **2026-12-03**: the slice moved to placeholder Job `zzl-tpuv7-8b-job` (node pool `zzl-np-tpuv7-8b`, ProvisioningRequest
+> `zzl-tpuv7-8b-pr`); `P_JOB` and the yaml node selectors default to it. A step-by-step record of that day's deployment,
+> the c32 / c48 / c1–c16 runs and the low-concurrency TPOT regression hunt is in [RUNBOOK-20261203.md](RUNBOOK-20261203.md).
+> **c1–c16 needs vllm-torchtpu `cszhz/glm52` at `d4afbc8b7e` or later** (see "Low-concurrency fix" below).
+
 ## Layout
 
 | path | what |
 |---|---|
-| `common.sh` | shared variables and kubectl helpers (`host_pod`, `pod_ip`, `kx`); sourced on the dev box |
+| `common.sh` | shared variables and kubectl helpers (`host_pod`, `pod_ip`, `kx`); sourced on the dev box. Also puts kubectl on `PATH` and points `KUBECONFIG` at `/tmp/kc-zzl-exec`, generating it with `tools/make_kubeconfig.sh` when missing |
+| `tools/make_kubeconfig.sh`, `tools/gcloud_token_cred.sh` | a kubeconfig whose credentials come from an exec plugin that prints a fresh `gcloud auth print-access-token` on every call, for dev boxes without `gke-gcloud-auth-plugin` (a static token expires after 1 h, shorter than a cold start). `CLUSTER=` / `REGION=` override the defaults |
+| `tools/xplane_steps.py`, `tools/xplane_gaps.py` | profile analysis: per-module device time, and per-step device busy vs idle with the program that follows each idle gap |
 | `pod_glm.sh` | starts `vllm serve` on one host: `INDEX=0\|1 HEAD_IP=<h0 IP> bash pod_glm.sh <env>` |
 | `pod_stop.sh` | stops every vLLM process on a host and waits for `/dev/vfio` to free |
 | `prep_pod.sh` + `prep_common.sh` | prepares the placeholder pods for exec mode (privileged ephemeral container, `/dev/shm` resize, NFS mount at `/zzlfs`, python3.12 and RDMA libs); `deploy_glm.sh` runs it via `PREP` |
-| `deploy_glm.sh` + `stop/status/wait/smoke_glm.sh` | **exec mode**: start the server inside two already-running TPU pods via `kubectl exec` |
+| `deploy_glm.sh` + `stop/status/wait/smoke_glm.sh` | **exec mode**: start the server inside two already-running TPU pods via `kubectl exec`. `VARS="A=1 B=2"` passes extra environment to `pod_glm.sh` (e.g. `CODE_DIR=`, `SERVE_ARGS_MORE=`); the env file is sourced after host 0's IP is known, because the offload env needs `HEAD_IP` |
 | `k8s/deploy_glm_k8s.sh`, `k8s/undeploy_glm_k8s.sh`, `k8s/*.yaml` | **Job mode**: a high-priority Job (`priorityclass.yaml`) preempts the DWS placeholder pods on the slice; deleting it hands the nodes back |
-| `k8s/run_agentx_k8s.sh` | AgentX benchmark with the official InferenceX client, run inside a bench pod: `bash k8s/run_agentx_k8s.sh <tag> 1,16` (`SVC=` picks the service) |
+| `k8s/run_agentx_k8s.sh` | AgentX benchmark with the official InferenceX client, run inside a bench pod: `bash k8s/run_agentx_k8s.sh <tag> 1,16` (`SVC=` picks the service; `URL=http://<h0 pod IP>:8000` for exec deployments, which have no Service). Returns immediately; the client runs detached |
 | `env/` | server configs (vLLM flags + env switches). Children source their parent, then override: `glm52-dp16` → `glm52-ax2` → `glm52-ax2-dcp16` → `glm52-ax2-dcp16-offload` (CPU KV offload, 644 GB) → `-offload-mbt8k` (8K prefill steps); `glm52-ax2-c32-dcp8` is a DCP8 c32 variant |
-| `probes/` | diagnostics: `ttft_probe.py` (cached-prefix TTFT vs context length), `hit_probe.py` (prefix-cache hit per request) |
+| `probes/` | diagnostics: `ttft_probe.py` (cached-prefix TTFT vs context length), `hit_probe.py` (prefix-cache hit per request), `decode_step_probe.py` (c1 decode: TPOT, step interval, tokens per step, optional mid-decode profile) |
 
 ## Before use
 
@@ -31,7 +38,7 @@ Site-specific values are placeholders or defaults you should override:
 - `GOOGLE_CLOUD_PROJECT`, `MODEL_URI` (`gs://<bucket>/models/GLM-5.2-FP8`) — required, no default (`env/glm52-dp16.env`).
 - `NFS_SERVER_IP` in `k8s/*.yaml` and `NFS_SRC` (`<ip>:/zzlfs`, required by `prep_pod.sh`) — the NFS / Filestore server that provides `/zzlfs` to the pods.
 - `/zzlfs/...` paths (`CODE_DIR`, `VENV`, `TOKENIZER_DIR`, `MTK`, `GKE_DIR`) — the scripts must sit on storage the pods also mount.
-- Cluster objects (`zzl-tpuv7-8-job` placeholder Job, node pool, PriorityClass `zzl-tpu-workload`) — `P_JOB`, `NS`, `MAIN_C` in `common.sh`, and the yaml selectors.
+- Cluster objects (`zzl-tpuv7-8b-job` placeholder Job, node pool, PriorityClass `zzl-tpu-workload`) — `P_JOB`, `NS`, `MAIN_C` in `common.sh`, and the yaml selectors.
 
 ## Test procedure
 
@@ -140,3 +147,36 @@ and a torch profiler config.
 | `formal-c48-ax2-dcp16` | `glm52-ax2-dcp16` | 48 | 170,916 | 455.8 | 2,090 | 1.127 / 23.72 | 67.7 |
 
 GSM8K (100 questions, concurrency 8) on `formal-c32-ax2-dcp16`: 0.97 strict-match / 0.97 flexible-extract.
+
+## Results: AgentX on GKE (2026-12-03)
+
+Same slice type on GKE (placeholder Job `zzl-tpuv7-8b-job`, exec mode), same client settings (`--duration 3600 --fast 0`).
+Files in [`results/20261203-agentx-gke/`](results/20261203-agentx-gke/).
+
+| run | env | code | conc | out tok/$ | out tok/s total | requests ok | TTFT p50 / p90 (s) | TPOT p50 (ms) |
+|---|---|---|---|---|---|---|---|---|
+| `c32-offload644` | `glm52-ax2-dcp16-offload` | `cc92f5f379` | 32 | 274,246 | 731.3 | 2,779 | 0.560 / 2.675 | 27.3 |
+| `c48-offload644` | `glm52-ax2-dcp16-offload` | `cc92f5f379` | 48 | 249,360 | 665.0 | 2,824 | 0.838 / 5.072 | 49.1 |
+
+- c32 matches the 12-02 VM run of the same config (`formal-c32-offload644`: 726.8 tok/s, TPOT 27.6 ms) within one-run noise.
+- c48 with CPU KV offload vs `formal-c48-ax2-dcp16` without it: +45.9 % tok/s, TTFT p90 23.7 → 5.1 s, TPOT 67.7 → 49.1 ms
+  (different code dates, one run each).
+- `c1-c16-ax2-before-fix` (`glm52-ax2.env` + `TPU_DECODE_BEFORE_PREFILL=1`, code `f36a0a65c5`; GSM8K 1.00 / 1.00) ran
+  **before** the fix below; its TPOT is about 2x the 11-30 VM ladder on the older stack and should not be used.
+
+### Low-concurrency fix (vllm-torchtpu `d4afbc8b7e`)
+
+With torch-tpu 0.3.0, `arm_norm_qkva` (`TPU_FUSED_NORM_QKVA=1`, set only in `glm52-ax2.env`) built its four `[1, n]` rows
+with `reshape(1, -1).clone()`, which torch-tpu satisfies by aliasing the 1-D buffer. Every layer then re-materialized
+them as an eager `tt_jit_execute_as_strided` program on every step: 76 extra programs and 6.6 ms of device idle per
+17.2 ms decode step at c1. Building the rows with `fresh_buffer` removes them:
+
+| c1 decode (`probes/decode_step_probe.py`, 2000 tokens) | before | after |
+|---|---:|---:|
+| TPOT | 7.45 ms | 2.63 ms |
+| step interval p50 | 16.8 ms | 9.3 ms |
+| device idle per step (trace) | 6.6 ms (38 %) | 0.2 ms (2 %) |
+| programs per step | 104 | 28 |
+
+The c32 / c48 configs unset the #2681 switches (including `TPU_FUSED_NORM_QKVA`) and were not affected.
+

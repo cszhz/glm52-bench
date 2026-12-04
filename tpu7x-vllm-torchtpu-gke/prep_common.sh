@@ -8,7 +8,8 @@
 # pod 名带随机后缀，每次按 label 现查。
 
 NS=${NS:-default}
-P_JOB=${P_JOB:-zzl-tpuv7-8-job}
+source "$(dirname "${BASH_SOURCE[0]}")/common.sh"   # PATH / KUBECONFIG（P_JOB 默认值也取自那里）
+P_JOB=${P_JOB:-zzl-tpuv7-8b-job}   # 12-03：GLM 用 8b 这批（见 common.sh）
 D_JOB=${D_JOB:-zzl-tpuv7-4q-job}
 MAIN_C=${MAIN_C:-zzl-container}          # 占位 pod 里的主容器
 ALL_ROLES=(p0 p1 d)
