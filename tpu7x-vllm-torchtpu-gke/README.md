@@ -13,6 +13,7 @@ Serving and AgentX benchmark scripts for `GLM-5.2-FP8` on one GKE TPU7x 2x2x2 sl
 > **2026-12-03**: the slice moved to placeholder Job `zzl-tpuv7-8b-job` (node pool `zzl-np-tpuv7-8b`, ProvisioningRequest
 > `zzl-tpuv7-8b-pr`); `P_JOB` and the yaml node selectors default to it. A step-by-step record of that day's deployment,
 > the c32 / c48 / c1–c16 runs and the low-concurrency TPOT regression hunt is in [RUNBOOK-20261203.md](RUNBOOK-20261203.md).
+> 2026-12-04 / 05 (VMEM flag, c1–c16 vs InferenceX, c32 replay): [RUNBOOK-20261204.md](RUNBOOK-20261204.md).
 > **c1–c16 needs vllm-torchtpu `cszhz/glm52` at `d4afbc8b7e` or later** (see "Low-concurrency fix" below).
 
 ## Layout
@@ -28,7 +29,7 @@ Serving and AgentX benchmark scripts for `GLM-5.2-FP8` on one GKE TPU7x 2x2x2 sl
 | `deploy_glm.sh` + `stop/status/wait/smoke_glm.sh` | **exec mode**: start the server inside two already-running TPU pods via `kubectl exec`. `VARS="A=1 B=2"` passes extra environment to `pod_glm.sh` (e.g. `CODE_DIR=`, `SERVE_ARGS_MORE=`); the env file is sourced after host 0's IP is known, because the offload env needs `HEAD_IP` |
 | `k8s/deploy_glm_k8s.sh`, `k8s/undeploy_glm_k8s.sh`, `k8s/*.yaml` | **Job mode**: a high-priority Job (`priorityclass.yaml`) preempts the DWS placeholder pods on the slice; deleting it hands the nodes back |
 | `k8s/run_agentx_k8s.sh` | AgentX benchmark with the official InferenceX client, run inside a bench pod: `bash k8s/run_agentx_k8s.sh <tag> 1,16` (`SVC=` picks the service; `URL=http://<h0 pod IP>:8000` for exec deployments, which have no Service). Returns immediately; the client runs detached |
-| `env/` | server configs (vLLM flags + env switches). Children source their parent, then override: `glm52-dp16` → `glm52-ax2` → `glm52-ax2-dcp16` → `glm52-ax2-dcp16-offload` (CPU KV offload, 644 GB) → **`-offload-ref`** (latest c32: aligned to PR #2306's c48 reference config) / `-offload-mbt8k` (8K prefill steps); `glm52-ax2-c32-dcp8` is a DCP8 c32 variant |
+| `env/` | server configs (vLLM flags + env switches). Children source their parent, then override: `glm52-dp16` → `glm52-ax2` → `glm52-ax2-dcp16` → `glm52-ax2-dcp16-offload` (CPU KV offload, 644 GB) → **`-offload-ref`** (latest c32: aligned to PR #2306's c48 reference config) / `-offload-mbt8k` (8K prefill steps); `glm52-ax2-c32-dcp8` is a DCP8 c32 variant. **`glm52-ax2-novmem`** (c1–c16, latest) drops the global scoped-VMEM flag from `glm52-ax2`; **`-offload-ref-mbs`** (c32, latest) adds `TPU_DCP_MLA_MIXED_BODY_SMALL`; `glm52-ax2-oldstack-1130` is an A/B on the 11-30 stack |
 | `probes/` | diagnostics: `ttft_probe.py` (cached-prefix TTFT vs context length), `hit_probe.py` (prefix-cache hit per request), `decode_step_probe.py` (c1 decode: TPOT, step interval, tokens per step, optional mid-decode profile) |
 
 ## Before use
@@ -198,3 +199,39 @@ InferenceX's tpuv7 c32 row (2026-11-02) is 856.5 output tok/s. The trial-7 code 
 128-row bucket, `TPU_STREAMIDX_MIXED_DECODE_SPLIT`) and `TPU_DCP_MLA_MIXED_BODY_SMALL` + `TPU_DECODE_BEFORE_PREFILL`
 stayed within 802–806. c48 with this config (`--max-num-seqs` 48, KV 36e9) hit a SparseCore fatal error during
 precompile and has no result yet.
+
+## Results: AgentX on GKE vs InferenceX (2026-12-05)
+
+Reference: InferenceX's tpuv7 / vllm / fp8 GLM-5.2 rows (2026-11-02, 3600 s, 8 chips, TP16 / DCP8 for c1–c16,
+TP16 / EP16 for c32), from `https://inferencex.semianalysis.com/api/v1/benchmarks?model=GLM-5.2` — the latest
+tpuv7 date on the site as of 2026-12-05. Same client settings as above (`--duration 3600 --fast 0`), same dataset
+(`semianalysis_cc_traces_weka_062126`); request mix matches (c16: mean input 134,066 vs 136,094 tokens, mean output
+964 vs 963, theoretical cache hit 0.972 vs 0.972). Files in [`results/20261205-agentx-gke/`](results/20261205-agentx-gke/).
+How the c1–c16 config was found: [RUNBOOK-20261204.md](RUNBOOK-20261204.md).
+
+### c1–c16: `glm52-ax2-novmem` (code `d4afbc8b7e`)
+
+[`env/glm52-ax2-novmem.env`](env/glm52-ax2-novmem.env) = `glm52-ax2.env` without the global
+`--xla_tpu_scoped_vmem_limit_kib=57344`, plus `VARS="TPU_DECODE_BEFORE_PREFILL=1"`. GSM8K 100: 0.99 / 0.99.
+
+| conc | out tok/s InferenceX / ours | TPOT p50 (ms) InferenceX / ours | TTFT p90 (s) InferenceX / ours | P90 intvty InferenceX / ours |
+|---:|---|---|---|---|
+| 1 | 150.4 / **154.9** (+3.0%) | 2.86 / 2.90 | 1.206 / **1.000** | 308.6 / 260.2 |
+| 4 | 222.0 / **232.5** (+4.7%) | 2.97 / 3.37 | 1.227 / **0.922** | 213.7 / 212.9 |
+| 8 | 403.4 / **418.1** (+3.6%) | 4.33 / **4.22** | 1.182 / **0.931** | 125.9 / **133.5** |
+| 12 | 484.0 / **496.8** (+2.6%) | 5.56 / **5.13** | 1.658 / **1.171** | 94.7 / **99.0** |
+| 16 | 595.0 / 588.1 (-1.2%) | 7.72 / 8.07 | 2.111 / **1.684** | 60.4 / 47.2 |
+
+### c32: the best VM config replayed on GKE
+
+[`env/glm52-ax2-dcp16-offload-ref-mbs.env`](env/glm52-ax2-dcp16-offload-ref-mbs.env) = `glm52-ax2-dcp16-offload-ref`
++ `TPU_DCP_MLA_MIXED_BODY_SMALL` (re-exported last: `glm52-ax2-dcp16.env` unsets it, so a `VARS=` prefix does not
+survive) + `VARS="TPU_DECODE_BEFORE_PREFILL=1"`. Code: local vllm-torchtpu commit `6c1ae390d2` (`f36a0a65c5` + the
+moe_tp_decode 128-row bucket and `TPU_STREAMIDX_MIXED_DECODE_SPLIT`; not on a public branch). Effective env and
+launch args were checked line by line against the VM run's log.
+
+| c32 | out tok/s | TTFT p90 (s) | TPOT p50 (ms) | P90 intvty |
+|---|---:|---:|---:|---:|
+| InferenceX tpuv7 (11-02) | 856.5 | 3.471 | 17.64 | 32.4 |
+| VM, same config (12-04) | 805.7 | 2.394 | 23.07 | 23.5 |
+| **GKE (12-05)** | **803.5** | **2.354** | **22.94** | **23.3** |
