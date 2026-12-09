@@ -22,6 +22,7 @@ and are the reference. `env/`, `deploy_*.sh`, `pod_glm.sh`, `k8s/` are the scrip
 |---|---|---|---|---|---|---|---|
 | [12-09 dvfs 7 + direct-to-D](results/20261209-agentx-gke-1p1d/c48-3600-dvfs-directd) | c48 / 3600 s | **1321** | **495,469** | 19.5 ms | 51.2 | 14.8 s | 0.59 s |
 | [12-08 P 900 GiB, all turns via P](results/20261208-agentx-gke-1p1d/c48-3600-off900-nodirect) | c48 / 3600 s | 1294 | 485,333 | 14.4 ms | 69.7 | 19.8 s | 6.3 s |
+| [12-09 dvfs 7, all turns via P](results/20261209-agentx-gke-1p1d/c48-3600-dvfs-nodirect) | c48 / 3600 s | 1284 | 481,450 | 14.3 ms | 69.7 | 27.4 s | 3.0 s |
 | [12-09 dvfs 7 + direct-to-D](results/20261209-agentx-gke-1p1d/c60-3600-dvfs-directd) | c60 / 3600 s | 1285 | 481,812 | 19.2 ms | 52.1 | 72.7 s | 1.22 s |
 | [direct-to-D, append-only](results/20261209-agentx-gke-1p1d/c60-900-directd-append) | c60 / 900 s | 1096 | 411,162 | 20.2 ms | 49.5 | 73.5 s | 0.51 s |
 | [all turns via P](results/20261209-agentx-gke-1p1d/c60-900-off900-sf-nodirect) | c60 / 900 s | 682 | 255,886 | 11.2 ms | 89.6 | 128.5 s | 13.5 s |
@@ -46,7 +47,7 @@ Reference: single-slice mixed serving (round 4, TP16 × DCP16) c32 900 s: 712.5 
   sends a turn to D only when it extends an earlier prompt that finished on D ≤ 15 s ago. With that, D recomputed a
   median ~1.7K tokens per direct turn and none over 8K.
 - **Remaining gap.** P90 TTFT at c60 (~73 s) is P-bound: new sessions and large appended turns still prefill on one
-  TP16 P (~11–12K tok/s). At c48 direct-to-D pushes P90 TPOT to ~19.5 ms (D busier while P is not the bottleneck).
+  TP16 P (~11–12K tok/s). At c48 direct-to-D trades TPOT for TTFT: same P/D (dvfs 7, P 800 GiB), all turns via P gave 1284 tok/s, P90 TPOT 14.3 ms, P90 TTFT 27.4 s; direct-to-D gave 1321 tok/s, P90 TPOT 19.5 ms, P90 TTFT 14.8 s.
 
 ## Tried and not used
 
