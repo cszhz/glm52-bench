@@ -1,0 +1,26 @@
+# AgentX client pod (recreated 12-08: the original dsv41-bench was gone). run_agentx_k8s.sh execs into it; the client venv
+# (/zzlfs/mtk/bench-venv, python = /usr/bin/python3.12) and uv (/zzlfs/mtk/bench-bin) live on the NFS share.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: dsv41-bench
+  namespace: default
+spec:
+  nodeSelector: {cloud.google.com/gke-nodepool: default-pool}
+  containers:
+    - name: bench
+      image: ubuntu:24.04
+      command: ["bash", "-c"]
+      args:
+        - |
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update -qq && apt-get install -y -qq curl git ca-certificates python3.12 python3.12-venv procps >/dev/null
+          git config --global --add safe.directory '*'
+          touch /tmp/ready; sleep infinity
+      resources:
+        requests: {cpu: "12", memory: "48Gi"}
+      volumeMounts:
+        - {name: zzlfs, mountPath: /zzlfs}
+  volumes:
+    - name: zzlfs
+      nfs: {server: 10.128.0.30, path: /zzlfs}

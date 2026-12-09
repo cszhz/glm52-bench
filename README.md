@@ -3,6 +3,7 @@
 `GLM-5.2-FP8` against a fixed workload matrix on [`tpu7x-sglang-jax/`](tpu7x-sglang-jax/).
 
 GKE serving + official InferenceX AgentX scripts for vllm-torchtpu: [`tpu7x-vllm-torchtpu-gke/`](tpu7x-vllm-torchtpu-gke/).
+1P1D (prefill / decode on two slices) for vllm-torchtpu: [`tpu7x-vllm-torchtpu-gke-1p1d/`](tpu7x-vllm-torchtpu-gke-1p1d/).
 
 | | |
 |---|---|
