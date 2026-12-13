@@ -1,0 +1,23 @@
+PROBE capital P0->D0 pinned: OK prompt_tokens=5 decode_loaded=4 disagg=' Paris. The city is Paris. The' (0.48s) decode_local=' Paris. The population of France is ' prefill_direct=' Paris' first_token_same=True max|dlogprob| vs_local=0.1989 vs_prefill=0.1281 noise=0.1793
+PROBE capital proxy(P0): OK prompt_tokens=5 decode_loaded=4 disagg=' Paris. The city is Paris. The' (1.00s) decode_local=' Paris. The population of France is ' prefill_direct=' Paris' first_token_same=True max|dlogprob| vs_local=0.1989 vs_prefill=0.1281 noise=0.1793
+PROBE needle P0->D0 pinned: OK prompt_tokens=7272 decode_loaded=7271 disagg=' 7429. 742' (0.53s) decode_local=' 7429.  glacier survey' prefill_direct=' ' first_token_same=True max|dlogprob| vs_local=0.5006 vs_prefill=0.3724 noise=0.6218
+PROBE needle proxy(P0): OK prompt_tokens=7272 decode_loaded=7271 disagg=' 7429. 742' (0.82s) decode_local=' 7429.  glacier survey' prefill_direct=' ' first_token_same=True max|dlogprob| vs_local=0.7401 vs_prefill=0.3684 noise=0.6218
+PROBE needle_reuse P0->D0 pinned: OK prompt_tokens=7275 decode_loaded=7274 disagg=' 7429. 742' (0.17s) decode_local=' 7429.  glacier survey' prefill_direct=' ' first_token_same=True max|dlogprob| vs_local=0.3698 vs_prefill=0.2471 noise=0.4919
+PROBE needle_reuse proxy(P0): OK prompt_tokens=7275 decode_loaded=7274 disagg=' 7429. 742' (0.18s) decode_local=' 7429.  glacier survey' prefill_direct=' ' first_token_same=True max|dlogprob| vs_local=0.3698 vs_prefill=0.2471 noise=0.4919
+AFFINITY needle_reuse: OK proxy -> P0 (prefix hits 7168), twin needle -> P0
+PROBE long P0->D0 pinned: OK prompt_tokens=119612 decode_loaded=119611 disagg=' 5813. Note 217' (0.52s) decode_local=' 5813. Note 58' prefill_direct=' ' first_token_same=True max|dlogprob| vs_local=0.1251 vs_prefill=0.2468 noise=0.1283
+PROBE long proxy(P0): OK prompt_tokens=119612 decode_loaded=119611 disagg=' 5813. Note 217' (8.93s) decode_local=' 5813. Note 58' prefill_direct=' ' first_token_same=True max|dlogprob| vs_local=0.4919 vs_prefill=0.6202 noise=0.1283
+PROBE long_reuse P0->D0 pinned: OK prompt_tokens=119615 decode_loaded=119614 disagg=' 5813. Note 217' (0.53s) decode_local=' 5813. Note 217' prefill_direct=' ' first_token_same=True max|dlogprob| vs_local=0.1256 vs_prefill=0.3716 noise=0.3722
+PROBE long_reuse proxy(P0): OK prompt_tokens=119615 decode_loaded=119614 disagg=' 5813. Note 217' (0.52s) decode_local=' 5813. Note 217' prefill_direct=' ' first_token_same=True max|dlogprob| vs_local=0.1256 vs_prefill=0.3716 noise=0.3722
+AFFINITY long_reuse: OK proxy -> P0 (prefix hits 119552), twin long -> P0
+DPC D0 repeat: OK prompt_tokens=8292 decode_hit warm/salted/unsalted=0/0/8192 (of 8192) salted==unsalted True (max|dlogprob| 0.000000) warm==unsalted True computed_ok=True reply=' 3141. 314' salted=' 3141. 314'
+DPC D0 turn2: OK prompt_tokens=16426 decode_hit salted/unsalted=0/10240 (turn 1 filled 10240) first_token_same=True max|dlogprob| salted/unsalted=0.4985 noise=0.2496 computed_ok=True reply=' 2718. 271' salted=' 2718. 271'
+DPC D0 full_hit: OK prompt_tokens=6145 decode_hit salted/unsalted=0/6144 (nothing pulled) salted==unsalted True (max|dlogprob| 0.000000) computed_ok=True reply=' 1618. The secret code is'
+CHAT P0->D0 pinned: OK prompt_tokens=7442 decode_loaded=7441 reply='|'
+CHAT proxy: OK prompt_tokens=7442 decode_loaded=7441 (0.16s) reply='|'
+AFFINITY sessions: OK follow-ups hit 10240 of 10315 prompt tokens in the prefills' caches, proxy sticky 0/2 (one prefill: nothing to route)
+AFFINITY openers' prompt tokens per prefill: [10309] (one prefill took every opener: a weak check)
+OVERHEAD short (10 rounds, ms median/min): manual 132.4/131.5  proxy 136.2/134.5 (+3.8)
+OVERHEAD needle (10 rounds, ms median/min): manual 173.0/168.0  proxy 177.1/175.5 (+4.1)
+OVERHEAD long (10 rounds, ms median/min): manual 546.0/519.2  proxy 537.6/526.3 (-8.3)
+PD_GATE_PASSED

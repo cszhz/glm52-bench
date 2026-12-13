@@ -4,6 +4,7 @@
 
 GKE serving + official InferenceX AgentX scripts for vllm-torchtpu: [`tpu7x-vllm-torchtpu-gke/`](tpu7x-vllm-torchtpu-gke/).
 1P1D (prefill / decode on two slices) for vllm-torchtpu: [`tpu7x-vllm-torchtpu-gke-1p1d/`](tpu7x-vllm-torchtpu-gke-1p1d/).
+FP4 (W4A8) 1P1D on 8 chips (MediaTek workdoc recipe, AgentX c54): [`tpu7x-vllm-torchtpu-gke-1p1d-w4a8/`](tpu7x-vllm-torchtpu-gke-1p1d-w4a8/).
 
 | | |
 |---|---|
