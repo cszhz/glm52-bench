@@ -5,7 +5,7 @@ one prefill (P) and one decode (D) engine, each a standalone 2x2x1 (one host, 4 
 
 | | |
 |---|---|
-| code | vllm-torchtpu `eed1342b` (`chunliang/glm52-w4a8-duodiscover-crown3`); best run: P on [`forge/project_glm5.2-pd-fp4/campaign_pd_fp4_high_c_opt`](https://github.com/vllm-project/vllm-torchtpu/tree/forge/project_glm5.2-pd-fp4/campaign_pd_fp4_high_c_opt) `bc3c3db5f0`, D on `eed1342b` |
+| code | vllm-torchtpu branch [`cszhz/glm52-1p1d-w4a8`](https://github.com/vllm-project/vllm-torchtpu/tree/cszhz/glm52-1p1d-w4a8) at `bc3c3db5f0` (= `campaign_pd_fp4_high_c_opt`, i.e. the workdoc's `eed1342b` + 27 commits); best run: P at `bc3c3db5f0`, D at `eed1342b` |
 | stack | workdoc image versions: torch 2.13.0+cpu, torch-tpu 0.1.1 (built from source, sha256 `65acf309…`), libtpu 0.0.47, vLLM v0.29.0 — [`env/build_venv_doc.sh`](env/build_venv_doc.sh), [`docker/Dockerfile`](docker/Dockerfile) |
 | weights | `gs://zzl-bucket/models/GLM-5.3` streamed with runai_streamer (served as `zai-org/GLM-5.2-FP8`); routed experts requantized to FP4 (block 512) at load |
 | P | TP8 × DCP8 (interleave 4), EP8, MTP 1, MBT 4096, PrefixAwareScheduler, Raiden lazy CPU tier 550 GiB |
