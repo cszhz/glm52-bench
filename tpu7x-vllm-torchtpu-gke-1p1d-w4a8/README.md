@@ -5,7 +5,7 @@ one prefill (P) and one decode (D) engine, each a standalone 2x2x1 (one host, 4 
 
 | | |
 |---|---|
-| code | vllm-torchtpu branch [`cszhz/glm52-1p1d-w4a8`](https://github.com/vllm-project/vllm-torchtpu/tree/cszhz/glm52-1p1d-w4a8) at `bc3c3db5f0` (= `campaign_pd_fp4_high_c_opt`, i.e. the workdoc's `eed1342b` + 27 commits); best run: P at `bc3c3db5f0`, D at `eed1342b` |
+| code | vllm-torchtpu branch [`cszhz/glm52-1p1d-w4a8`](https://github.com/vllm-project/vllm-torchtpu/tree/cszhz/glm52-1p1d-w4a8) at `bc3c3db5f0` (= `campaign_pd_fp4_high_c_opt`: the workdoc's `eed1342b` + 27 commits), unmodified; P and D both run it |
 | stack | workdoc image versions: torch 2.13.0+cpu, torch-tpu 0.1.1 (built from source, sha256 `65acf309…`), libtpu 0.0.47, vLLM v0.29.0 — [`env/build_venv_doc.sh`](env/build_venv_doc.sh), [`docker/Dockerfile`](docker/Dockerfile) |
 | weights | `gs://zzl-bucket/models/GLM-5.3` streamed with runai_streamer (served as `zai-org/GLM-5.2-FP8`); routed experts requantized to FP4 (block 512) at load |
 | P | TP8 × DCP8 (interleave 4), EP8, MTP 1, MBT 4096, PrefixAwareScheduler, Raiden lazy CPU tier 550 GiB |
@@ -17,13 +17,14 @@ one prefill (P) and one decode (D) engine, each a standalone 2x2x1 (one host, 4 
 [`k8s/gen.py`](k8s/gen.py) turns the workdoc `shared_folder` manifests into ours (single-host TPU env, node pinning,
 gs:// weights, priority class, persisted compile caches, the experiment switches below);
 [`k8s/glm-pd-w4a8-doc.yaml`](k8s/glm-pd-w4a8-doc.yaml) is the manifest of the best run
-(`DOCENV=1 PROFILE=1 WIRE8=1 HCO=1 python3 gen.py`).
+(`DOCENV=1 PROFILE=1 WIRE8=1 HCO=1 HCO_D=1 python3 gen.py`).
 
 ## Results (AgentX c54 / 3600 s, 8 chips, $1.21 per chip-hour)
 
 | run | total tok/s/chip | Mtok/$ (in+out) | out tok/s | out tok/$ | TPOT p50 / p90 / p99 | P90 interactivity | P90 TTFT | requests |
 |---|---|---|---|---|---|---|---|---|
-| [P high_c_opt + D int8 wire](results/c54-3600-p-high-c-opt-int8-wire) | **31,880** | **94.85** | **1890** | **703,041** | 8.58 / 10.06 / 12.81 ms | 99.4 | **8.28 s** | 6660 |
+| [P + D high_c_opt, D int8 wires](results/c54-3600-pd-high-c-opt-int8-wires) | **31,922** | **94.97** | 1886 | 701,554 | 8.15 / 9.69 / 13.32 ms | 103.2 | 8.46 s | **6706** |
+| [P high_c_opt + D int8 wire](results/c54-3600-p-high-c-opt-int8-wire) | 31,880 | 94.85 | **1890** | **703,041** | 8.58 / 10.06 / 12.81 ms | 99.4 | **8.28 s** | 6660 |
 | [D int8 wire](results/c54-3600-int8-wire) | 30,622 | 91.11 | 1782 | 662,653 | 7.95 / **9.17** / 11.87 ms | **109.0** | 9.45 s | 6150 |
 | [workdoc config (bf16 wire)](results/c54-3600-bf16-wire) | 29,764 | 88.55 | 1753 | 652,054 | 8.90 / 10.48 / 14.47 ms | 95.4 | 9.06 s | 6126 |
 | [newer stack (torch-tpu 0.3.0, libtpu 0.0.53.2)](results/c54-3600-newer-stack-tt030) | 25,953 | 77.22 | 1485 | 552,077 | 11.93 / 16.03 / 24.40 ms | 62.4 | 15.15 s | 5241 |
@@ -46,11 +47,17 @@ before the benchmark.
   sparse-MLA levers (`TPU_DCP_MLA_MIXED_BATCH=32`, `TPU_PREFILL_GATHER_LIVE_WRITES=1`, window cache 8192 rows),
   `TPU_SC_TOPK_ROW_SCHEDULE=1`. +4.1% Mtok/$, +8.3% requests, P90 TTFT −1.2 s; P90 TPOT rose 9.17 → 10.06 ms because
   more requests reach D at once.
+- **D on high_c_opt** (`HCO_D=1`, P unchanged): bit-exact decode levers `TPU_MLA_GATHER_READ_RING=4`,
+  `TPU_DCP_MLA_MIXED_FUSED_PREP=1`, `TPU_SC_TOPK_ROW_SCHEDULE=1`, plus lossy int8 inter-chip stages for the o_proj
+  all-reduce (`TPU_FUSED_OPROJ_AR_WIRE=int8`) and the MoE reduce-scatter (`TPU_MOE_TP_DECODE_AR_WIRE=int8`).
+  P90 TPOT 10.06 → 9.69 ms, p50 8.58 → 8.15 ms, throughput unchanged (+0.1%), P90 TTFT +0.2 s. Three int8 wires on D
+  now; pd_gate passes with larger logprob deltas (7K needle via proxy 0.74 → 0.99), no downstream eval.
 - **Did not help:** decode MTP 4 (AL 3.33): P90 TPOT 14.2 ms, ~1390 out tok/s (aborted). Capping D admission at 14
   lowers TPOT but costs throughput (rejected).
 - **Startup.** Compile caches (VLLM_CACHE_ROOT, TORCH_TPU_TIER3_COMPILATION_CACHE_ROOT, TORCHINDUCTOR_CACHE_DIR) run on
   pod-local disk, restored from / saved to a tar on NFS: P 53 → 18 min, D 78 → 52 min (of which ~30 min is untarring
-  the ~180 GB D cache).
+  the ~180 GB D cache). The D cache grows with every variant (286 GB after int8, ~395 GB with high_c_opt) and its
+  restore alone then takes 50+ min, longer than a cold compile; it needs slimming (tier3 + vllm only).
 
 ## Decode step (best config, profile)
 

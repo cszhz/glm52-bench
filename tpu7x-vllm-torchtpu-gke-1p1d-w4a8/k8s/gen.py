@@ -34,6 +34,17 @@ VENV_TAR = "w4a8-venv-doc.tar" if DOCENV else "w4a8-venv.tar"
 CODE = "vllm-torchtpu-doc" if DOCENV else "vllm-torchtpu"
 HCO = os.environ.get("HCO") == "1"  # P on campaign_pd_fp4_high_c_opt (DOCENV only)
 assert not HCO or DOCENV
+HCO_D = os.environ.get("HCO_D") == "1"  # D on campaign_pd_fp4_high_c_opt too (DOCENV only)
+assert not HCO_D or DOCENV
+HCO_DECODE_ENV = {
+    # bit-exact decode levers of the branch (miliu, decode twin TP8 DCP8 MTP-3)
+    "TPU_MLA_GATHER_READ_RING": "4",                # SC KV gather keeps 4 atoms' row reads in flight (+0.9% T_mix)
+    "TPU_DCP_MLA_MIXED_FUSED_PREP": "1",            # one fused window-prep call per indexer layer (~6 us)
+    "TPU_SC_TOPK_ROW_SCHEDULE": "1",                # SparseCore top-k rows to subcores by length (ragged decode rows)
+    # lossy (int8 + f32 scale header over ICI), like the DCP combine wire already on: gate on pd_gate
+    "TPU_FUSED_OPROJ_AR_WIRE": "int8",              # o_proj all-reduce inter-chip reduce-scatter stage
+    "TPU_MOE_TP_DECODE_AR_WIRE": "int8",            # MoE output reduce-scatter inter-chip stage
+}
 HCO_PREFILL_ENV = {
     "TPU_OFFLOAD_LOAD_INFLIGHT_BLOCKS": "32",       # paced host-tier loads (+4.6% tok/s on the c54 recipe, n=3 vs 4)
     "TPU_DCP_INDEXER_A2A_SPLIT": "2",               # indexer candidate exchange in 2 pieces under the top-k chain
@@ -91,8 +102,10 @@ fi
 (
   until curl -sf -m 5 http://127.0.0.1:{port}/health >/dev/null; do sleep 30; done
   sleep 120; t0=$(date +%s)
-  tar -C /compile-cache -cf "$C.new" . && mv -f "$C.new" "$C" \
-    && echo "== saved compile cache to $C in $(( $(date +%s) - t0 ))s ($(du -sh "$C" | cut -f1))"
+  # tar exits 1 when a file changed while read (the server keeps writing the cache under load): keep the archive
+  tar -C /compile-cache --warning=no-file-changed -cf "$C.new" .; rc=$?
+  [ $rc -le 1 ] && mv -f "$C.new" "$C" \
+    && echo "== saved compile cache to $C in $(( $(date +%s) - t0 ))s ($(du -sh "$C" | cut -f1), tar rc $rc)"
 ) &
 """
 
@@ -159,11 +172,11 @@ def patch_server(pod, node):
         # {ROOT}/cache, restored before vllm starts and re-saved (tmp + mv) 2 min after /health is up.
         port = 8000 if role == "prefill" else 7200
         suffix = "-k4" if (role == "decode" and os.environ.get("K4") == "1") else ""
-        if role == "prefill" and HCO:
+        if (role == "prefill" and HCO) or (role == "decode" and HCO_D):
             suffix = "-hco"
         cache_io = CACHE_IO.format(root=ROOT, role=role, port=port, suffix=suffix)
     code = CODE
-    if role == "prefill" and HCO:
+    if (role == "prefill" and HCO) or (role == "decode" and HCO_D):
         # 12-12: P only runs miliu's campaign_pd_fp4_high_c_opt (bc3c3db5f0, eed1342b + 27 commits: paced host-tier
         # loads, indexer exchange split, sparse-MLA window/gather levers). D keeps eed1342b. The venv's editable .pth
         # points at vllm-torchtpu-doc/src; repoint it in this pod's private copy of the venv.
@@ -238,6 +251,13 @@ def main():
             cm["data"]["TPU_TOKEN_BUCKET_EXTRA"] = "8,64,104,120"  # must be multiples of dcp_size 8
             cm["data"]["TPU_SAMPLER_VERIFY_TRIM_ROWS"] = "44,64,80,96"
             cm["data"]["TPU_MLA_GATHER_EARLY_DMA_MAX_TOKENS"] = "128"  # 96 = full k=3 batch; k=4 full batch is 120
+        if cm["metadata"]["name"] == "glm-pd-env-decode" and HCO_D:
+            for k, v in HCO_DECODE_ENV.items():
+                if k.endswith("_WIRE"):
+                    assert cm["data"].get(k) == "bf16", k
+                else:
+                    assert k not in cm["data"], k
+                cm["data"][k] = v
         if cm["metadata"]["name"] == "glm-pd-env-prefill" and HCO:
             for k, v in HCO_PREFILL_ENV.items():
                 assert k not in cm["data"], k
