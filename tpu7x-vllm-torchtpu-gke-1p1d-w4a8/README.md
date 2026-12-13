@@ -23,7 +23,7 @@ gs:// weights, priority class, persisted compile caches, the experiment switches
 
 | run | total tok/s/chip | Mtok/$ (in+out) | out tok/s | out tok/$ | TPOT p50 / p90 / p99 | P90 interactivity | P90 TTFT | requests |
 |---|---|---|---|---|---|---|---|---|
-| [P + D high_c_opt, D int8 wires](results/c54-3600-pd-high-c-opt-int8-wires) | **31,922** | **94.97** | 1886 | 701,554 | 8.15 / 9.69 / 13.32 ms | 103.2 | 8.46 s | **6706** |
+| [P + D high_c_opt, D int8 wires](results/c54-3600-pd-high-c-opt-int8-wires) | **31,922** | **94.97** | 1886 | 701,517 | 8.15 / 9.69 / 13.32 ms | 103.2 | 8.46 s | **6706** |
 | [P high_c_opt + D int8 wire](results/c54-3600-p-high-c-opt-int8-wire) | 31,880 | 94.85 | **1890** | **703,041** | 8.58 / 10.06 / 12.81 ms | 99.4 | **8.28 s** | 6660 |
 | [D int8 wire](results/c54-3600-int8-wire) | 30,622 | 91.11 | 1782 | 662,653 | 7.95 / **9.17** / 11.87 ms | **109.0** | 9.45 s | 6150 |
 | [workdoc config (bf16 wire)](results/c54-3600-bf16-wire) | 29,764 | 88.55 | 1753 | 652,054 | 8.90 / 10.48 / 14.47 ms | 95.4 | 9.06 s | 6126 |
